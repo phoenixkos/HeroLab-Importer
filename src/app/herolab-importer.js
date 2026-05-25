@@ -2,17 +2,16 @@ import Fuse from 'https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.mjs';
 import { itemRename } from "../data/remaster.js"
 import CONSTANTS from "../data/global.js"
 
-const hloiVer = "v0.2.6"
+const hloiVer = "v0.3.0"
 
 let hlodebug = false;
-const color1='color: #7bf542';  //bright green
-const color2='color: #d8eb34'; //yellow green
-const color3='color: #ffffff'; //white
-const color4='color: #cccccc'; //gray
-const color5='color: #ff0000'; //red
+const color1='color: #7bf542';
+const color2='color: #d8eb34';
+const color3='color: #ffffff';
+const color4='color: #cccccc';
+const color5='color: #ff0000';
 var HeroLab,userToken;
 var HeroLabButton=true;
-
 
 var characterExport;
 
@@ -22,7 +21,6 @@ Hooks.on('ready', async function() {
   if (game.system.id!="pf2e") {
     console.log("%cHeroLab Importer | %cWrong game system. %cNot enabling.",color1,color5,color4);
   } else {
-    //console.log("%cHeroLab Importer | %cinitializing",color1,color4);
       game.settings.register('herolab-importer', 'userToken', {
         name : "User Token",
         hint : "Please enter your personal user token. A user token allows external tools (like this one) to access the Hero Lab server and perform export operations.\
@@ -92,32 +90,40 @@ Hooks.on('ready', async function() {
   HeroLab = new HeroLabImporter(hlodebug);
 });
 
-Hooks.on('renderActorSheet', function(obj, html){
+Hooks.on('renderActorSheet', function(app, html) {
   hlodebug = game.settings.get('herolab-importer', 'debugEnabled');
   if (game.system.id!="pf2e") {
     console.log("%cHeroLab Importer | %cWrong game system. %cNot adding HeroLab button to actor sheet.",color1,color5,color4);
-  } else {
-    // Only inject the link if the actor is of type "character" and the user has permission to update it
-      const actor = obj.actor;
-
-      if (!(actor.type === "character")){ return;}
-      if (actor.canUserModify(game.user, "update")==false){ return;}
-      
-      if (HeroLabButton) {
-        let element = html.find(".window-header .window-title");
-        if (element.length != 1) {return;}
-        
-        let button = $(`<a class="popout" style><i class="fas fa-flask"></i>HeroLab</a>`);
-        userToken = game.settings.get('herolab-importer', 'userToken');
-        if (hlodebug) {
-          console.log("%cHeroLab Importer | %cherolab-importer token: "+ userToken,color1,color4);
-        }
-        button.on('click', () => HeroLab.beginHeroLabImport(obj.object,userToken));
-        element.after(button);
-      }
-    }
+    return;
   }
-);
+
+  const actor = app.document ?? app.actor;
+  if (!(actor.type === "character")) return;
+  if (actor.canUserModify(game.user, "update")==false) return;
+
+  if (!HeroLabButton) return;
+
+  const htmlElement = html instanceof HTMLElement ? html : html[0] ?? html;
+  const windowHeader = htmlElement.closest(".app")?.querySelector(".window-header .window-title")
+    ?? htmlElement.querySelector(".window-header .window-title");
+
+  if (!windowHeader) return;
+
+  if (windowHeader.parentElement.querySelector('.herolab-import-btn')) return;
+
+  const button = document.createElement('a');
+  button.classList.add('herolab-import-btn');
+  button.innerHTML = '<i class="fas fa-flask"></i>HeroLab';
+  button.style.cursor = 'pointer';
+
+  userToken = game.settings.get('herolab-importer', 'userToken');
+  if (hlodebug) {
+    console.log("%cHeroLab Importer | %cherolab-importer token: "+ userToken,color1,color4);
+  }
+
+  button.addEventListener('click', () => HeroLab.beginHeroLabImport(actor, userToken));
+  windowHeader.after(button);
+});
 
 export class HeroLabImporter {
   constructor(hlodebug) {
@@ -130,7 +136,7 @@ export class HeroLabImporter {
     this.importFeats = game.settings.get('herolab-importer', 'importFeats');
     this.importSkills = game.settings.get('herolab-importer', 'importSkills');
     this.importWealth = game.settings.get('herolab-importer', 'importWealth');
-    
+
     this.debugMatch = {
       Ancestry: {},
       Heritage: {},
@@ -140,40 +146,36 @@ export class HeroLabImporter {
       Equipment: [],
       Spells: [],
     };
-
   }
 
-  async beginHeroLabImport(targetActor,userToken) {
-    //Clear out the used arrays
+  async beginHeroLabImport(targetActor, userToken) {
     this.debugMatch.Spells = [];
     this.debugMatch.Feats = [];
     this.debugMatch.Equipment = [];
     this.itemsNotAdded = [];
     this.spellsNotAdded = [];
-    
-    window.testActor = targetActor;
+
     HeroLabImporter.log(this.hlodebug,'Starting HeroLabImport')
 
     let importCharacter = false;
     let elementToken = game.settings.get('herolab-importer', 'elementToken');
 
-    //Dialog to get starting information
-    await Dialog.wait({
-      title: `Herolab Online Import`,
+    const importDialogResult = await foundry.applications.api.DialogV2.wait({
+      window: { title: "Herolab Online Import" },
       content: `
         <div>
-          <p>Step 1: Get the character token by clicking on the kebab menu (<strong>⋮</strong>) on any character on your account. Scroll down to "Element Token" and click the <strong>Get Element Token</strong> button. Click the <strong>Copy to Clipboard</strong> button.</p>
+          <p>Step 1: Get the character token by clicking on the kebab menu (<strong>&#8942;</strong>) on any character on your account. Scroll down to "Element Token" and click the <strong>Get Element Token</strong> button. Click the <strong>Copy to Clipboard</strong> button.</p>
           <p>Step 2: Paste the Element Token from the Herolab Online export dialog below</p>
           <p><strong>Please change input method for attributes to "Manual Entry" before you continue! That is currently the only input method supported by the importer.</strong></p>
           <br>
-          <p>Please note - items which cannot be matched to the Foundry database will not be imported!<p>
+          <p>Please note - items which cannot be matched to the Foundry database will not be imported!</p>
         </div>
         <hr/>
         <div id="divCode">
           Enter the element token of the character you wish to import<br>
           <div id="divOuter">
             <div id="divInner">
-              <input id="textBoxElementID" type="text" maxlength="14" value=${elementToken} />
+              <input id="textBoxElementID" type="text" maxlength="14" value="${elementToken}" />
             </div>
           </div>
         </div>
@@ -186,14 +188,13 @@ export class HeroLabImporter {
           <p><input id="importFeats" type="checkbox" ${this.importFeats ? 'checked' : ''} />
           <label for="importFeats"><strong>Import Feats:</strong> Update all Feats from Hero Lab Online. Best guess for feat types. Recommend you double check.</label></p>
           <p><input id="importSpells" type="checkbox" ${this.importSpells ? 'checked' : ''} />
-          <label for="importSpells"><strong>Import Spells:</strong> Update all Spells from Hero Lab Online. Best guess for spell lists. Recomment you double check.</label></p>
+          <label for="importSpells"><strong>Import Spells:</strong> Update all Spells from Hero Lab Online. Best guess for spell lists. Recommend you double check.</label></p>
           <p><input id="importWealth" type="checkbox" ${this.importWealth ? 'checked' : ''} />
           <label for="importWealth"><strong>Import Wealth:</strong> Update actor wealth. This will remove ALL existing coins in inventory!!</label></p>
         </div>
         <hr/>
         <br><br><strong>Once you click Import, please be patient as the process might take up to 45 seconds to complete.</strong><br><br>
         <style>
-        
           #textBoxElementID {
               border: 0px;
               padding-left: 5px;
@@ -201,88 +202,84 @@ export class HeroLabImporter {
               width: 330px;
               min-width: 330px;
             }
-            
             #divInner{
               left: 0;
               position: sticky;
             }
-            
             #divOuter{
-              width: 285px; 
+              width: 285px;
               overflow: hidden;
             }
-    
-            #divCode{  
+            #divCode{
               border: 1px solid black;
               width: 300px;
               margin: 0 auto;
               padding: 5px;
             }
-    
         </style>
         `,
-      buttons: {
-        yes: {
-          icon: "<i class='fas fa-check'></i>",
-          label: `Import`,
-          //callback: () => importCharacter = true
-          callback: (html) => {
-            importCharacter = true;
-            elementToken = html.find('[id="textBoxElementID"]')[0].value;
-            this.importEquipment = html.find('[id="importEquipment"]')[0].checked;
-            this.importSkills = html.find('[id="importSkills"]')[0].checked;
-            this.importFeats = html.find('[id="importFeats"]')[0].checked;
-            this.importSpells = html.find('[id="importSpells"]')[0].checked;
-            this.importWealth = html.find('[id="importWealth"]')[0].checked;
+      buttons: [
+        {
+          action: "import",
+          icon: "fas fa-check",
+          label: "Import",
+          callback: (event, button, dialog) => {
+            const root = dialog.element;
+            elementToken = root.querySelector('#textBoxElementID').value;
+            this.importEquipment = root.querySelector('#importEquipment').checked;
+            this.importSkills = root.querySelector('#importSkills').checked;
+            this.importFeats = root.querySelector('#importFeats').checked;
+            this.importSpells = root.querySelector('#importSpells').checked;
+            this.importWealth = root.querySelector('#importWealth').checked;
             game.settings.set('herolab-importer', 'importEquipment', this.importEquipment);
             game.settings.set('herolab-importer', 'importSkills', this.importSkills);
             game.settings.set('herolab-importer', 'importFeats', this.importFeats);
             game.settings.set('herolab-importer', 'importSpells', this.importSpells);
             game.settings.set('herolab-importer', 'importWealth', this.importWealth);
+            return "import";
           }
         },
-        no: {
-          icon: "<i class='fas fa-times'></i>",
-          label: `Cancel`,
-        },
-      },
-      default: "yes",
-      close: html => {
+        {
+          action: "cancel",
+          icon: "fas fa-times",
+          label: "Cancel",
+          callback: () => "cancel"
+        }
+      ],
+      close: () => {
         HeroLabImporter.log(hlodebug, "Cancelling Importer.");
-        return true;
+        return "cancel";
       }
     });
 
-    //Get the export
+    importCharacter = (importDialogResult === "import");
+
     if(importCharacter) {
       characterExport = await this.getHeroLabExport(userToken, elementToken);
 
       if(characterExport) {
-        importCharacter = await Dialog.confirm({
-          title: "Confirm Import",
+        const confirmed = await foundry.applications.api.DialogV2.confirm({
+          window: { title: "Confirm Import" },
           content: `<p>You are about to import ${characterExport.actors['actor.1'].name}. Please confirm.</p>
                     <br>
-                    <p>Please note: this cannot be undone!!<p>`,
-          yes: () => importCharacter = true,
-          no: () => importCharacter = false,
+                    <p>Please note: this cannot be undone!!</p>`,
+          yes: { label: "Import" },
+          no: { label: "Cancel" },
           defaultYes: false
         });
+        importCharacter = confirmed;
       }
       else {
         importCharacter = false;
       }
-
     }
 
-    //Import the main Character
     if(importCharacter) {
       await this.importActorGameValues(targetActor,characterExport.actors['actor.1']);
       this.displayChangesDialog();
     }
 
-    
-    
-    targetActor.sheet.render()
+    targetActor.sheet.render({force: true});
   }
 
   displayChangesDialog() {
@@ -290,8 +287,10 @@ export class HeroLabImporter {
     for(let [section, data] of Object.entries(this.debugMatch)) {
       content += `<div><header class="bold">${section}</header>`
       if(!Array.isArray(data)) {
-        content += `<p class="tab">${data.import} -> `
-        content += `<a class="content-link" draggable="true" data-link data-uuid="${data.export.uuid}" data-type="Item"><i class="fas fa-suitcase"></i>${data.export.name}</a></p>`
+        if (data.export) {
+          content += `<p class="tab">${data.import} -> `
+          content += `<a class="content-link" draggable="true" data-link data-uuid="${data.export.uuid}" data-type="Item"><i class="fas fa-suitcase"></i>${data.export.name}</a></p>`
+        }
       }
       else {
         for(let item of data) {
@@ -306,21 +305,17 @@ export class HeroLabImporter {
       .changes {
         overflow-y: scroll;
         height: 800px;
-        width: 500;
+        width: 500px;
       }
       p.tab { margin-left: 30px; }
       .bold { font-weight: bold; }
     </style>`
 
-    new Dialog({
+    foundry.applications.api.DialogV2.prompt({
       window: { title: "Changes made to actor" },
       content: content,
-      buttons: [{
-        action: "ok",
-        label: "OK",
-        default: true,
-      }],
-    }).render({ force: true });
+      ok: { label: "OK" }
+    });
   }
 
   async getHeroLabExport(userToken, elementToken) {
@@ -331,27 +326,24 @@ export class HeroLabImporter {
 
     if(!accessToken) return null;
 
-    //Fetch the character Export
-    await foundry.utils.fetchJsonWithTimeout("https://api.herolab.online/v1/character/get", {
-      method: "POST",
-      body: JSON.stringify({
-          accessToken : accessToken,
-          elementToken : elementToken
-      }),
-      headers: {
-          "Content-type": "application/json; charset=UTF-8"
-      }
-    })
-      .then((response) => {
-        charExport = response
-      })
-      .catch((error) => {
-        console.error("%cHeroLab Importer | %cUnable to import HeroLab JSON! Error: "+error,color1,color4)
+    try {
+      const response = await fetch("https://api.herolab.online/v1/character/get", {
+        method: "POST",
+        body: JSON.stringify({
+            accessToken : accessToken,
+            elementToken : elementToken
+        }),
+        headers: {
+            "Content-type": "application/json; charset=UTF-8"
+        }
       });
+      charExport = await response.json();
+    } catch(error) {
+      console.error("%cHeroLab Importer | %cUnable to import HeroLab JSON! Error: "+error,color1,color4);
+      return undefined;
+    }
 
     HeroLabImporter.log(this.hlodebug, "Character JSON: "+ charExport);
-
-    window.charExport = charExport;
 
     if(charExport?.error) {
       console.error("%cHeroLab Importer | %cUnable to import HeroLab JSON! Error: "+charExport.error,color1,color4)
@@ -360,58 +352,54 @@ export class HeroLabImporter {
     else {
       return charExport.export;
     }
-    
   }
 
   async getHeroLabAccessToken(userToken) {
     HeroLabImporter.log(this.hlodebug,'Getting access token from Hero Lab Online ');
 
-    //Fetch the access token
-    const response = await foundry.utils.fetchJsonWithTimeout("https://api.herolab.online/v1/access/acquire-access-token", {
-      method: "POST",
-      body: JSON.stringify({
-        refreshToken: userToken,
-        toolName: "Importer",
-        lifespan: 0
-      }),
-      headers: {
-        "Content-type": "application/json; charset=UTF-8"
-      }
-    })
-      .catch((error) => {
-        Dialog.prompt({
-          content: `<p>Failed to get the Access Token from Hero Labs Online.</p>
-                    <p>Please make sure the GM has entered their 'User Token' in the appropriate spot in the module settings.</p>`
-        });
+    try {
+      const response = await fetch("https://api.herolab.online/v1/access/acquire-access-token", {
+        method: "POST",
+        body: JSON.stringify({
+          refreshToken: userToken,
+          toolName: "Importer",
+          lifespan: 0
+        }),
+        headers: {
+          "Content-type": "application/json; charset=UTF-8"
+        }
       });
-
-    return response?.accessToken
+      const data = await response.json();
+      return data?.accessToken;
+    } catch(error) {
+      foundry.applications.api.DialogV2.prompt({
+        window: { title: "Error" },
+        content: `<p>Failed to get the Access Token from Hero Labs Online.</p>
+                  <p>Please make sure the GM has entered their 'User Token' in the appropriate spot in the module settings.</p>`,
+        ok: { label: "OK" }
+      });
+      return undefined;
+    }
   }
 
   async importActorGameValues(targetActor,characterActorExport) {
-    //Get all the items from Export
     let exportItems = this.getItemsFromActor(characterActorExport);
 
-    //Update Name
     if(!(targetActor.name === characterActorExport.name)) {
-      targetActor.update({'name': characterActorExport.name}, {render: false});
-      targetActor.update({'prototypeToken.name': characterActorExport.name}, {render: false});
+      await targetActor.update({'name': characterActorExport.name, 'prototypeToken.name': characterActorExport.name}, {render: false});
       HeroLabImporter.log(this.hlodebug,'Updating Actor Name to '+ characterActorExport.name);
     }
 
-    //Set Ancestry
     if(characterActorExport.gameValues?.actRace) {
       let importAncestry = characterActorExport.gameValues.actRace
       let pf2eAncestry = await this.findItem("pf2e.ancestries",importAncestry);
-      //Can't find Ancestry? Try again with only first word
       if(!pf2eAncestry) pf2eAncestry = await this.findItem("pf2e.ancestries",importAncestry.split(" ")[0]);
-      if(!(pf2eAncestry?.name === targetActor.ancestry?.name)) 
-        await targetActor.createEmbeddedDocuments('Item',[pf2eAncestry], {render: false});
-        
+      if(!(pf2eAncestry?.name === targetActor.ancestry?.name))
+        await targetActor.createEmbeddedDocuments('Item',[pf2eAncestry.toObject()], {render: false});
+
       this.debugMatch.Ancestry = {import: importAncestry, export: pf2eAncestry};
     }
 
-    //Update Background
     if(characterActorExport.gameValues?.actBackgroundText) {
       let importBackground = characterActorExport.gameValues.actBackgroundText;
       let pf2eBackground = await this.findItem("pf2e.backgrounds",importBackground);
@@ -421,7 +409,6 @@ export class HeroLabImporter {
       this.debugMatch.Background = {import: importBackground, export: pf2eBackground};
     }
 
-    //Update Heritage
     if(exportItems['heritage'][0]?.name) {
       let pf2eHeritage = await this.findItem("pf2e.heritages",exportItems['heritage'][0].name);
       if(!(pf2eHeritage?.name === targetActor.heritage?.name))
@@ -430,7 +417,6 @@ export class HeroLabImporter {
       this.debugMatch.Heritage = {import: exportItems['heritage'][0].name, export: pf2eHeritage};
     }
 
-    //Update Deity
     if(exportItems['deity'][0]?.name) {
       let pf2eDeity = await this.findItem("pf2e.deities",exportItems["deity"][0].name)
       if(!(pf2eDeity?.name === targetActor.deity?.name))
@@ -439,27 +425,24 @@ export class HeroLabImporter {
       this.debugMatch.Deity = {import: exportItems["deity"][0].name, export: pf2eDeity};
     }
 
-    //Update Level
     await targetActor.update({"system.details.level.value": characterActorExport.gameValues.actLevelNet});
     HeroLabImporter.log(this.hlodebug,'Updating Actor Level to '+ characterActorExport.gameValues.actLevelNet);
 
-    //Update Class
     if(exportItems['class'][0]?.name) {
       let pf2eClass = await this.findItem("pf2e.classes",exportItems['class'][0].name);
       this.classTrait = exportItems['class'][0].Trait;
-      
+
       if(!(pf2eClass?.name === targetActor.class?.name)) {
         const choiceHook = Hooks.on('renderChoiceSetPrompt', function(choicePrompt) {
           if(HeroLabImporter.checkChoiceSetPrompt(exportItems, choicePrompt)) {
             choicePrompt.close();
           }
         });
-        
+
         await targetActor.createEmbeddedDocuments('Item',[pf2eClass.toObject()], {render: false});
 
-        
-        for(let [k, choice] of Object.entries(ui.windows)) {
-          if(choice?.selection) choice.close();
+        for(const app of Object.values(foundry.applications.instances ?? ui.windows ?? {})) {
+          if(app?.selection) app.close();
         }
 
         Hooks.off('renderChoiceSetPrompt', choiceHook);
@@ -467,40 +450,24 @@ export class HeroLabImporter {
 
       this.debugMatch.Class = {import: exportItems['class'][0].name, export: pf2eClass};
     }
-    
-    //Update Actor Attributes
+
     await this.updateActorAttributes(targetActor, exportItems['abilityScore']);
 
-    //Update Actor Equipment
     if(this.importEquipment) await this.updateActorEquipment(targetActor, exportItems['gear']);
-
-    //Update Actor Weapons
     if(this.importEquipment) await this.updateActorWeapons(targetActor, exportItems['weapon']);
-
-    //Update Actor Armor
     if(this.importEquipment) await this.updateActorArmor(targetActor, exportItems['armor']);
-
-    //Update Actor Wealth
     if(this.importWealth) await this.updateActorWealth(targetActor, characterActorExport.gameValues?.actMoneyNet);
 
-    //Set Languages
     await this.updateActorLanguages(targetActor, exportItems['language']);
 
-    //Update Actor Feats
     if(this.importFeats) await this.updateActorFeats(targetActor, exportItems['feat']);
-
-    //Update Actor Skills
     if(this.importSkills) await this.updateActorSkills(targetActor, exportItems['skill']);
-
-    //Update Actor Spells
     if(this.importSpells) await this.updateActorSpells(targetActor, exportItems);
 
-
-    //List all the things we couldn't add
     HeroLabImporter.log(this.hlodebug, "Couldn't add these items: " + this.itemsNotAdded);
     HeroLabImporter.log(this.hlodebug, "Couldn't add these spells: " + this.spellsNotAdded);
 
-    targetActor.update({
+    await targetActor.update({
       "flags.exportSource.world": game.world.id,
       "flags.exportSource.system": game.system.id,
       "flags.exportSource.systemVersion": game.system.version,
@@ -510,15 +477,12 @@ export class HeroLabImporter {
 
     if(hlodebug) {
       console.log("%cHeroLab Importer | %cMatched items:",color1,color4, this.debugMatch);
-
     }
-
   }
 
   async findItem(packName,itemName) {
-    //Locates an item in the packName pack. Goes for a close match and chooses the best one.
-
     let pack = game.packs.get(packName);
+    if (!pack) return null;
 
     let fuse = new Fuse([], {
       keys: ["name"],
@@ -530,20 +494,17 @@ export class HeroLabImporter {
       fuse.add(doc)
     }
     let results = fuse.search(itemName);
+    if (!results.length) return null;
     const myItem = await pack.getDocument(results[0]?.item._id)
 
     return myItem;
   }
 
   static checkChoiceSetPrompt(exportItems, choicePrompt) {
-
     for(let [index,choice] of Object.entries(choicePrompt.choices)) {
       for(let [k, ability] of Object.entries(exportItems['ability'])) {
-        //if(choice.label.startsWith(ability.name)) {
-        //I don't like this
         if(choice.label === ability.name) {
           choicePrompt.selection = choicePrompt.choices.at(Number(index));
-
           exportItems['ability'].splice(k,1);
           return true;
         }
@@ -551,7 +512,6 @@ export class HeroLabImporter {
       for(let [k, feat] of Object.entries(exportItems['feat'])) {
         if(feat.name.startsWith(choice.label)) {
           choicePrompt.selection = choicePrompt.choices.at(Number(index));
-
           exportItems['feat'].splice(k,1);
           return true;
         }
@@ -561,13 +521,10 @@ export class HeroLabImporter {
   }
 
   getItemsFromActor(characterActorExport) {
-    //Separate out all the items from the export into a managable structure.
-
     let items = {'ability':[],'armor':[],'abilityScore':[],'class':[],'deity':[],'feat':[],'focus':[],
                   'gear':[],'heritage':[],'language':[],'movement':[],'naturalWeapon':[],'reserve':[],
                   'skill':[],'save':[],'staff':[],'spell':[],'spellbook':[],'weapon':[]}
 
-    
     for (let item in characterActorExport.items) {
       switch (item.substring(0,2)) {
         case 'ab':
@@ -622,6 +579,7 @@ export class HeroLabImporter {
           break;
         case 'sp':
           items['spell'].push(characterActorExport.items[item]);
+          break;
         case 'wp':
           items['weapon'].push(characterActorExport.items[item]);
           break;
@@ -632,32 +590,15 @@ export class HeroLabImporter {
   }
 
   async updateActorAttributes(targetActor, exportAttributes) {
-    //Abbilities by manual
     if(targetActor.system.build.attributes.manual) {
       for(let [k, ability] of Object.entries(exportAttributes)) {
         let update = ability?.stAbScModifier || 0;
-        targetActor.update({[`system.abilities.${CONSTANTS.ABILITY_LOOKUP[ability.name]}.mod`]: update});
+        await targetActor.update({[`system.abilities.${CONSTANTS.ABILITY_LOOKUP[ability.name]}.mod`]: update});
       }
     };
-    //Abbilities by boosting 
-    //TODO: This doesn't work yet.
-    /*
-    else {
-      const boosts = {
-        "Charisma": 0,
-        "Constitution": 0,
-        "Dexterity": 0,
-        "Intelligence": 0,
-        "Strength": 0,
-        "Wisdon": 0,
-      }
-    };
-    */
   }
 
   async updateActorLanguages(targetActor, exportLanguage) {
-    //Gets the languages and filter's out the ones they already have
-
     const mergeLanguages = true;
     const ancestryLanguages = targetActor.ancestry?.system.languages?.value || [];
 
@@ -669,37 +610,29 @@ export class HeroLabImporter {
       .filter((l) => !ancestryLanguages.includes(l.toLowerCase()))
       .map((l) => l.toLowerCase());
 
-    
     await targetActor.update({"system.details.languages.value": intLanguages}, {render: false});
     HeroLabImporter.log(this.hlodebug, "Updating Languages: " + intLanguages);
   }
 
   async updateActorSkills(targetActor, exportSkill) {
-    //Updates all the skill proficiency values
-
     HeroLabImporter.log(this.hlodebug, "Updating the skills")
     const exportLore = []
     for(let [key, skill] of exportSkill) {
-      //Get the Lore skills for later
       if(key.startsWith("skLore")) {
         exportLore.push(skill);
         continue;
       }
 
-      //Set the skill proficiency. Foundry does the rest for me!
       let setting = `system.skills.${skill.name.toLowerCase()}.rank`;
       await targetActor.update({[setting]: CONSTANTS.PROF_LOOKUP[skill.ProfLevel]}, {render: false});
     }
 
-    //Remove existing Lore, because I guess it easier? Why did I do this?
-    //TODO: Can we, maybe, just check if they already have the Lore?
     for(const [key, skill] of Object.entries(targetActor.system.skills)) {
       if(skill.lore) {
-        targetActor.deleteEmbeddedDocuments('Item', [skill.itemID]);
+        await targetActor.deleteEmbeddedDocuments('Item', [skill.itemID]);
       };
     };
 
-    //Add the Lore skills
     var lores = [];
     for(const lore of exportLore) {
       const data = {
@@ -721,30 +654,27 @@ export class HeroLabImporter {
       lores.push(data);
     }
 
-    const newLores = foundry.utils.deepClone(lores);
-
-    await targetActor.createEmbeddedDocuments("Item", newLores, {keepId: true, render: false});
+    if (lores.length) {
+      const newLores = foundry.utils.deepClone(lores);
+      await targetActor.createEmbeddedDocuments("Item", newLores, {keepId: true, render: false});
+    }
     HeroLabImporter.log(this.hlodebug, "Updating Lore");
   }
 
   async updateActorFeats(targetActor, exportFeat) {
     const featItems = [];
-    const slugs = [];
     const slots = {'ancestry':[], 'class':[], 'archetype':[], 'skill':[], 'general':[]};
 
     HeroLabImporter.log(this.hlodebug, "Updating Feats")
 
-    //Get empty feat slots
     for(let [key, value] of targetActor.feats.entries()) {
       for(let [k, v] of Object.entries(value.slots)) {
         if(!v?.feat) {slots[key].push(k)}
       }
     }
 
-    //Find all the Feats from Compendium
     for(let [key, feat] of Object.entries(exportFeat)) {
       let newFeat = await this.findItem("pf2e.feats-srd", feat.name);
-      //Try again without parenthesis
       if(!newFeat) {
         newFeat = await this.findItem("pf2e.feats-srd", feat.name.replace(/\s*\(.*?\)\s*/g, ''))
       }
@@ -758,10 +688,8 @@ export class HeroLabImporter {
       }
     };
 
-    //Sort feats by level
     featItems.sort((a,b) => a.system.level.value - b.system.level.value);
     for(let [key, value] of Object.entries(featItems)) {
-      //If they don't have the feat, add it
       if(!targetActor.itemTypes.feat.find(feat => feat.system.slug === value.system.slug)) {
         let category = value.system.category
         if(value.system.traits.value.includes('archetype'))
@@ -770,34 +698,29 @@ export class HeroLabImporter {
         await targetActor.feats.insertFeat(value, {groupId: category, slotId: slot});
       }
     }
-  
+
     HeroLabImporter.log(this.hlodebug, "Bro...I did what I could for the feats.");
   }
 
   async updateActorEquipment(targetActor, exportGear) {
-    //Adds all gear
     let refreshAllEquipment = true;
 
-    //Clear all items from Actor
     if(refreshAllEquipment) {
       var items = targetActor.inventory.contents.filter((item) => !item.isCoinage);
       items = items.map((item) => item.id);
-      targetActor.deleteEmbeddedDocuments("Item",items, {render: false});
+      await targetActor.deleteEmbeddedDocuments("Item",items, {render: false});
     }
 
     HeroLabImporter.log(this.hlodebug, "Importing Gear")
     await this.addActorItems(targetActor, exportGear)
-
   }
 
   async updateActorArmor(targetActor, exportArmor) {
-    //Adds the armor
     HeroLabImporter.log(this.hlodebug, "Importing Armor")
-    this.addActorItems(targetActor, exportArmor);
+    await this.addActorItems(targetActor, exportArmor);
   }
 
   async updateActorWeapons(targetActor, exportWeapon) {
-    //Adds the weapons
     HeroLabImporter.log(this.hlodebug, "Importing weapons")
     exportWeapon = exportWeapon.filter((l) => l?.grBulk)
     await this.addActorItems(targetActor, exportWeapon);
@@ -818,18 +741,15 @@ export class HeroLabImporter {
   }
 
   async addActorItems(targetActor, exportGear, container=undefined) {
-    //Adds gear with ?container
     var gearItem;
-    
+
     for (var [key, value] of Object.entries(exportGear)) {
       if(!(value.compset == 'Spell' || value.compset == 'WeaponTrait')) {
         gearItem = await this.findItem("pf2e.equipment-srd",value.name);
-        //Nothing found, try removing ending parenthetic word
         if(!gearItem) {
           gearItem = await this.findItem("pf2e.equipment-srd",value.name.replace(/\s*\(.*?\)\s*/g, ''));
         }
         if(gearItem) {
-          //var addedItem = await targetActor.createEmbeddedDocuments('Item',[gearItem.toObject()], {render: false})
           var addedItem = await targetActor.addToInventory(gearItem, container);
           if (value?.items) {
             await this.addActorItems(targetActor, value.items, addedItem)
@@ -847,7 +767,6 @@ export class HeroLabImporter {
   }
 
   async updateItemQuantity(targetActor, addedItem, count) {
-    //Update the quatity. Some items, like rope, are exported weirdly, so we exclude them.
     const excludedItems = new Map([
       ['Rope', 50],
     ]);
@@ -856,20 +775,17 @@ export class HeroLabImporter {
       count = count/excludedItems.get(addedItem.name);
     }
 
-    addedItem.update({"system.quantity": count});
+    await addedItem.update({"system.quantity": count});
   }
 
   async updateActorSpells(targetActor,exportItems) {
-    //Adds the spells
     const traditions = {}
     const innateTraditions = {}
 
     HeroLabImporter.log(this.hlodebug, "Importing Spells")
 
-    //Get spells by traditions
     for(let [key,spell] of Object.entries(exportItems['spell'])) {
       let tradition = undefined
-      //if((tradition = spell.Trait.split(',').find(value => /^trd/.test(value))?.substring(3))  && spell?.useInPlay) {
       if((tradition = spell.Trait.split(',').find(value => /^trd/.test(value))?.substring(3))) {
 
         if(spell?.SpellHelper === "Innate") {
@@ -894,7 +810,6 @@ export class HeroLabImporter {
       else this.spellsNotAdded.push(spell.name);
     }
 
-    //Get defaults for Class
     let actorClass = CONSTANTS.CLASS_CASTER_TYPE[exportItems.class[0].name.toLowerCase()]
 
     await this.updateFocusSpells(targetActor, exportItems);
@@ -904,37 +819,29 @@ export class HeroLabImporter {
 
   async updateInnateSpells(targetActor, traditions, actorClass) {
     var spellcastingEntry;
-    //Loop through the traditions from export
     for(let [tradition,spells] of Object.entries(traditions)) {
-
-      //See if they have a tradition that matches their class spellcasting abilities
-      //See if they already have this tradition
       spellcastingEntry = this.existingSpellcastingEntry(targetActor.spellcasting.collections.entries(), actorClass.ability, 'innate', tradition);
-      //They don't have one, so make it
       if(!spellcastingEntry) spellcastingEntry = await this.createSpellcastingEntry(targetActor, `Innate Spells`, tradition.toLowerCase(), 'innate', actorClass.ability);
-      
-      //Add the spells to the spellcasting entry
+
       for(let [key,spell] of Object.entries(spells)) {
         let spellItem = await this.findItem('pf2e.spells-srd', itemRename(spell.name))
-        //Can't find spell, try without ()
         if(!spellItem) spellItem = await this.findItem("pf2e.spells-srd", itemRename(spell.name.replace(/\s*\(.*?\)\s*/g, '')));
 
         let foundSpell = spellcastingEntry.getName(spellItem.name)
         if(foundSpell?.system.location.heightenedLevel != spell.spLevelNet && !foundSpell?.system.traits.value.includes('cantrip')) {
           let newSpell = await spellcastingEntry.addSpell(spellItem, {groupId: spell.spLevelNet });
           this.debugMatch.Spells.push({import: spell, export: newSpell});
-          newSpell.update({'system.location.uses.max': spell?.trkMaximum, 'system.location.uses.min': spell?.trkMaximum}, {render: false});
+          await newSpell.update({'system.location.uses.max': spell?.trkMaximum, 'system.location.uses.min': spell?.trkMaximum}, {render: false});
         }
       }
-      
-      spellcastingEntry.entry.update({'system.showSlotlessLevels.value': false});
+
+      await spellcastingEntry.entry.update({'system.showSlotlessLevels.value': false});
     }
   }
 
   async updateSpellcastingEntry(targetActor, traditions, actorClass) {
     var spellcastingEntry;
 
-    //Get any dedications that grant spellcasting
     let dedicationClass = new Map();
     let dedicationFeats = targetActor.items.filter(i => /Dedication/.test(i.name) && i.type == 'feat');
 
@@ -943,28 +850,20 @@ export class HeroLabImporter {
       if (testClass) dedicationClass.set(v.name.split(' ')[0], testClass);
     }
 
-    //Loop through the traditions from export
     for(let [tradition,spells] of Object.entries(traditions)) {
       let dedication = Array.from(dedicationClass).find(i => i[1].tradition.includes(tradition.toLowerCase()))
 
-      //See if they have a tradition that matches their class spellcasting abilities
       if(actorClass.tradition.includes(tradition.toLowerCase())) {
-        //See if they already have this tradition
         spellcastingEntry = this.existingSpellcastingEntry(targetActor.spellcasting.collections.entries(), actorClass.ability, actorClass.type, tradition);
-        //They don't have one, so make it
         if(!spellcastingEntry) spellcastingEntry = await this.createSpellcastingEntry(targetActor, `${targetActor.class.name} Spells`, tradition.toLowerCase(), actorClass.type, actorClass.ability);
       }
       else if(dedication) {
-        //See if they already have this tradition
         spellcastingEntry = this.existingSpellcastingEntry(targetActor.spellcasting.collections.entries(), dedication[1].ability, dedication[1].type, tradition);
-        //They don't have one, so make it
         if(!spellcastingEntry) spellcastingEntry = await this.createSpellcastingEntry(targetActor, `${dedication[0]} Spells`, tradition.toLowerCase(), dedication[1].type, dedication[1].ability);
       }
-      
-      //Add the spells to the spellcasting entry
+
       for(let [key,spell] of Object.entries(spells)) {
         let spellItem = await this.findItem('pf2e.spells-srd', itemRename(spell.name))
-        //Can't find spell, try without ()
         if(!spellItem) spellItem = await this.findItem("pf2e.spells-srd", itemRename(spell.name.replace(/\s*\(.*?\)\s*/g, '')));
 
         let foundSpell = spellcastingEntry.getName(spellItem.name)
@@ -980,19 +879,16 @@ export class HeroLabImporter {
   }
 
   async updateFocusSpells(targetActor, exportItems) {
-    //Add focus spells
     for(let [key, spell] of Object.entries(exportItems['focus'])) {
       let tradition = spell.Trait.split(',').find(value => /^trd/.test(value)).substring(3)
       let cl = spell.Trait.split(',').find(value => /^cl/.test(value)).substring(2)
       let focusClass = CONSTANTS.CLASS_CASTER_TYPE[cl.toLowerCase()]
 
-      //Check for existing entry
       let spellcastingEntry = this.existingSpellcastingEntry(targetActor.spellcasting.collections.entries(), focusClass.ability, 'focus', tradition);
       if(!spellcastingEntry) spellcastingEntry = await this.createSpellcastingEntry(targetActor, `${cl} Focus Spells`, tradition.toLowerCase(), 'focus', focusClass.ability);
 
       let spellItem = await this.findItem('pf2e.spells-srd', itemRename(spell.name))
 
-      //If they don't have it, give it to them
       if(!spellcastingEntry.getName(spellItem.name)) {
         spellcastingEntry.addSpell(spellItem, spell.spLevelNet);
         this.debugMatch.Spells.push({import: spell, export: spellItem});
@@ -1001,7 +897,6 @@ export class HeroLabImporter {
   }
 
   existingSpellcastingEntry(spellcastingEntries, ability, prepared, tradition) {
-    //Check for existing spellcasting entry
     for(let [key, value] of spellcastingEntries) {
       let spEntry = value.entry.system;
       if(spEntry?.ability.value == ability.substring(0,3) && spEntry?.prepared.value == prepared && spEntry?.tradition.value == tradition.toLowerCase())
@@ -1011,8 +906,6 @@ export class HeroLabImporter {
   }
 
   async createSpellcastingEntry(targetActor, name, tradition, prepared, ability) {
-    //Create a spellcasting entry
-
     const createData = {
       type: 'spellcastingEntry',
       name: name,

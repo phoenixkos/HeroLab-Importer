@@ -11,9 +11,9 @@
   ],
   "version": "#{VERSION}#",
   "compatibility": {
-    "minimum": "10",
-    "verified": "12.327",
-    "maximum": "12"
+    "minimum": "14",
+    "verified": "14",
+    "maximum": "14"
   },
   "relationships": {
     "systems": [
@@ -22,8 +22,7 @@
         "type": "system",
         "manifest": "https://github.com/foundryvtt/pf2e/releases/download/latest/system.json",
         "compatibility": {
-          "minimum": "6.0.1",
-          "verified": "6.0.2"
+          "minimum": "6.0.0"
         }
       }
     ]
@@ -39,5 +38,5 @@
   "license": "MIT",
   "readme": "https://raw.githubusercontent.com/GeneralHuli/HeroLab-Importer/main/README.md",
   "bugs": "https://github.com/GeneralHuli/HeroLab-Importer/issues",
-  "changelog": "https://github.com/GeneralHuli/HeroLab-Importer/main/CHANGELOG.md"  
+  "changelog": "https://github.com/GeneralHuli/HeroLab-Importer/main/CHANGELOG.md"
 }
